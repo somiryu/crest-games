@@ -49,7 +49,7 @@ public class GameUIController : MonoBehaviour, ITimeManagement
         if (exitConfirmPanel != null)
         {
             exitConfirmPanel.SetActive(false);
-            exitConfirmInput.onValueChanged.AddListener(text => exitConfirmBtn.interactable = IsExitWord(text));
+            exitConfirmInput.onValueChanged.AddListener(text => SetExitConfirmEnabled(IsExitWord(text)));
             exitConfirmBtn.onClick.AddListener(ConfirmAbandon);
             exitCancelBtn.onClick.AddListener(CancelExit);
         }
@@ -108,14 +108,24 @@ public class GameUIController : MonoBehaviour, ITimeManagement
             return;
         }
         exitConfirmInput.text = string.Empty;
-        exitConfirmBtn.interactable = false;
+        SetExitConfirmEnabled(false);
+        //The pause menu has the same icons as the confirmation buttons, so it is hidden while confirming
+        menuContainer.gameObject.SetActive(false);
         exitConfirmPanel.SetActive(true);
+    }
+
+    //Fades the whole button (background, icon and label) until the word is typed
+    void SetExitConfirmEnabled(bool enabled)
+    {
+        exitConfirmBtn.interactable = enabled;
+        if (exitConfirmBtn.TryGetComponent(out CanvasGroup group)) group.alpha = enabled ? 1f : 0.4f;
     }
 
     void CancelExit()
     {
         exitConfirmInput.text = string.Empty;
         exitConfirmPanel.SetActive(false);
+        menuContainer.gameObject.SetActive(true);
     }
 
     //Leaving a minigames session discards it: nothing of it is saved or uploaded
