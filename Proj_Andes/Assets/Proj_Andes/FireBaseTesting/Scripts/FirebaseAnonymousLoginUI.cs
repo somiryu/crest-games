@@ -211,6 +211,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 
 		MonsterMarketConfig.marketAppearTimes = -1;
 
+		PlataformaDeepLink.LaunchRequested += OnPlataformaLinkReceived;
 	}
 
 
@@ -413,7 +414,92 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 			yield return DatabaseManager.LoadMinAppVersionRoutine(timeoutSeconds: 5);
 			if (AppVersion.IsOutdated(DatabaseManager.minAppVersion)) ShowOutdatedVersionPanel();
 		}
+		usersReady = true;
+		//Opened by a Plataforma link: the launch replaces the manual registration
+		TryStartPlataformaLaunch();
 	}
+
+	#region Plataforma (Uniandes) launches
+	bool usersReady;
+	bool plataformaLaunchRunning;
+
+	void OnPlataformaLinkReceived(string _) => TryStartPlataformaLaunch();
+
+	void TryStartPlataformaLaunch()
+	{
+		if (!usersReady || plataformaLaunchRunning || PlataformaDeepLink.PendingToken == null) return;
+		StartCoroutine(PlataformaLaunchRoutine(PlataformaDeepLink.TakePendingToken()));
+	}
+
+	//Version gate, internet, redeem, project, profile; then the usual welcome (and narrative choice in Historias)
+	IEnumerator PlataformaLaunchRoutine(string token)
+	{
+		plataformaLaunchRunning = true;
+		PlataformaSession.End();
+		loadingScreen.gameObject.SetActive(true);
+		loadingScreen.SetAsLastSibling();
+		try
+		{
+			//An outdated app shows its panel and never spends the token
+			if (AppVersion.IsOutdated(DatabaseManager.minAppVersion))
+			{
+				ShowOutdatedVersionPanel();
+				yield break;
+			}
+			yield return UserDataManager.Instance.CheckInternetConnection();
+			if (!UserDataManager.Instance.HasInternet)
+			{
+				ShowPlataformaError(PlataformaClient.MessageFor(PlataformaClient.Status.NoConnection));
+				yield break;
+			}
+
+			PlataformaClient.RedeemResult redeem = null;
+			yield return PlataformaClient.Redeem(token, r => redeem = r);
+			if (redeem.status != PlataformaClient.Status.Ok)
+			{
+				Debug.LogWarning("Plataforma: redeem failed: " + redeem.status);
+				ShowPlataformaError(PlataformaClient.MessageFor(redeem.status));
+				yield break;
+			}
+
+			PlataformaSession.ProfileResult resolved = null;
+			yield return PlataformaSession.ResolveProfile(redeem.launch, r => resolved = r);
+			if (!resolved.ok)
+			{
+				ShowPlataformaError(resolved.projectMissing
+					? $"El proyecto {redeem.launch.id_proyecto} no existe en MiniSEL. Pide al equipo de MiniSEL que lo cree en el CMS."
+					: "No se pudo cargar el participante. Revisa la conexión y vuelve a abrir el enlace desde Plataforma.");
+				yield break;
+			}
+
+			PlataformaSession.Begin(redeem.launch);
+			UserDataManager.CurrInstitutionCode = redeem.launch.id_proyecto;
+			UserDataManager.Instance.RegisterNewUser(resolved.profile);
+			UserDataManager.Instance.SaveDataToRemoteDataBase(); //local save only
+			RebuildUsersList();
+			Debug.Log($"Plataforma: launch {redeem.launch.launch_id}, profile {(resolved.created ? "created" : "updated")} ({resolved.profile.id_jugador})");
+
+			insertCodePanel.gameObject.SetActive(false);
+			createNewUserPanel.SetActive(false);
+			selectUserContainer.gameObject.SetActive(false);
+			OnSelectedUser(resolved.profile.id_jugador);
+		}
+		finally
+		{
+			loadingScreen.gameObject.SetActive(false);
+			plataformaLaunchRunning = false;
+		}
+	}
+
+	void ShowPlataformaError(string message)
+	{
+		logInFailTxt.SetText(message);
+		logInFailedPopUp.transform.SetAsLastSibling();
+		logInFailedPopUp.gameObject.SetActive(true);
+	}
+
+	void OnDestroy() => PlataformaDeepLink.LaunchRequested -= OnPlataformaLinkReceived;
+	#endregion
 
 	void ShowOutdatedVersionPanel()
 	{

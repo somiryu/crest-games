@@ -1,0 +1,137 @@
+using System;
+using System.Collections;
+using System.Linq;
+using Firebase.Extensions;
+using Firebase.Firestore;
+using UnityEngine;
+
+/// <summary>
+/// The launch the app is running for Plataforma (Uniandes), if any, and how its participant becomes a MiniSEL profile.
+/// Plataforma is the source of truth for the profiles it launches: whatever it sends overwrites ours.
+/// </summary>
+public static class PlataformaSession
+{
+    /// <summary>The redeemed launch in progress (null when the app was opened normally).</summary>
+    public static PlataformaClient.Launch CurrentLaunch { get; private set; }
+    public static bool IsActive => CurrentLaunch != null;
+
+    public static void Begin(PlataformaClient.Launch launch) => CurrentLaunch = launch;
+    public static void End() => CurrentLaunch = null;
+
+    /// <summary>
+    /// The profile fields Plataforma sends, as a fresh normalized profile. Codes missing in the answer are taken from the
+    /// text (the profile resolves text first, then code); anything missing altogether is unknown (99).
+    /// </summary>
+    public static UserData FromParticipant(string idProyecto, PlataformaClient.Participant p)
+    {
+        var profile = new UserData
+        {
+            pin = p.pin,
+            id_proyecto = idProyecto,
+            edad = p.edad ?? FirebaseAnonymousLoginUI.UnknownNumber,
+            grado = p.grado ?? FirebaseAnonymousLoginUI.UnknownNumber,
+            genero = p.genero,
+            gen_cod = p.gen_cod ?? UserData.UnknownGenderCode,
+            nivel = p.nivel,
+            nivel_cod = p.nivel_cod ?? UserData.UnknownLevelCode,
+            sector = p.sector,
+            sector_cod = p.sector_cod ?? UserData.UnknownSectorCode,
+            lugar_nacimiento = FirebaseAnonymousLoginUI.CleanBirthplace(p.lugar_nacimiento),
+        };
+        profile.NormalizeFields();
+        return profile;
+    }
+
+    /// <summary>
+    /// Overwrites the characterization fields of an existing profile with Plataforma's. The profile keeps its id and its
+    /// game state; the gender, level and sector go through their setters so the old legacy fields can't leak back.
+    /// </summary>
+    public static void ApplyTo(UserData existing, UserData fromPlataforma)
+    {
+        existing.pin = fromPlataforma.pin;
+        existing.id_proyecto = fromPlataforma.id_proyecto;
+        existing.edad = fromPlataforma.edad;
+        existing.grado = fromPlataforma.grado;
+        existing.gender = fromPlataforma.gender;
+        existing.level = fromPlataforma.level;
+        existing.schoolSector = fromPlataforma.schoolSector;
+        existing.lugar_nacimiento = fromPlataforma.lugar_nacimiento;
+        existing.NormalizeFields();
+    }
+
+    public class ProfileResult
+    {
+        public bool ok;
+        public bool projectMissing;
+        public UserData profile;
+        public bool created;
+    }
+
+    /// <summary>
+    /// Checks the project exists and finds (or creates) the launch's profile: first in Firestore by project + pin, then in
+    /// this tablet's profiles not uploaded yet, else a new one.
+    /// Nothing is written to Firestore here.
+    /// </summary>
+    public static IEnumerator ResolveProfile(PlataformaClient.Launch launch, Action<ProfileResult> done)
+    {
+        var db = FirebaseFirestore.DefaultInstance;
+        var fromPlataforma = FromParticipant(launch.id_proyecto, launch.participant);
+
+        var projectTask = db.Collection("proyectos").Document(launch.id_proyecto).GetSnapshotAsync(Source.Server);
+        yield return new WaitUntil(() => projectTask.IsCompleted);
+        if (projectTask.IsFaulted || projectTask.IsCanceled)
+        {
+            Debug.LogError("Plataforma: couldn't read the project: " + projectTask.Exception?.GetBaseException().Message);
+            done(new ProfileResult { ok = false });
+            yield break;
+        }
+        if (!projectTask.Result.Exists)
+        {
+            Debug.LogWarning($"Plataforma: project {launch.id_proyecto} doesn't exist in the CMS");
+            done(new ProfileResult { ok = false, projectMissing = true });
+            yield break;
+        }
+
+        var query = db.Collection(DataIds.usersCollection)
+            .WhereEqualTo("id_proyecto", launch.id_proyecto)
+            .WhereEqualTo("pin", launch.participant.pin)
+            .GetSnapshotAsync(Source.Server);
+        yield return new WaitUntil(() => query.IsCompleted);
+        if (query.IsFaulted || query.IsCanceled)
+        {
+            Debug.LogError("Plataforma: couldn't look the profile up: " + query.Exception?.GetBaseException().Message);
+            done(new ProfileResult { ok = false });
+            yield break;
+        }
+
+        UserData profile = null;
+        //Profiles carry no date and the Unity SDK doesn't expose the document's update time, so duplicates (old data the
+        //registration should have prevented) are resolved by document id, which at least always picks the same one
+        var matches = new System.Collections.Generic.List<DocumentSnapshot>(query.Result.Documents);
+        matches.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+        if (matches.Count > 1)
+            Debug.LogWarning($"Plataforma: {matches.Count} profiles with pin {launch.participant.pin} in project {launch.id_proyecto}, using {matches[0].Id}");
+        if (matches.Count > 0)
+        {
+            try
+            {
+                profile = matches[0].ConvertTo<UserData>();
+                profile.AdoptLegacyFields(matches[0]);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Plataforma: unreadable profile " + matches[0].Id + ": " + e.Message);
+                done(new ProfileResult { ok = false });
+                yield break;
+            }
+        }
+        //A profile created on this tablet that hasn't been uploaded yet
+        if (profile == null)
+            profile = UserDataManager.Instance.usersDatas.Find(x => x.id_proyecto == launch.id_proyecto && x.pin == launch.participant.pin);
+
+        var created = profile == null;
+        if (created) profile = fromPlataforma;
+        else ApplyTo(profile, fromPlataforma);
+        done(new ProfileResult { ok = true, profile = profile, created = created });
+    }
+}
