@@ -428,6 +428,9 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 	void TryStartPlataformaLaunch()
 	{
 		if (!usersReady || plataformaLaunchRunning || PlataformaDeepLink.PendingToken == null) return;
+		//A session was already started from here (Historias loads its story from this screen): PlataformaLinkInterrupt
+		//discards it once its scene is loaded and this screen comes back
+		if (PlataformaLinkInterrupt.SessionRunning) return;
 		StartCoroutine(PlataformaLaunchRoutine(PlataformaDeepLink.TakePendingToken()));
 	}
 
@@ -436,6 +439,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 	{
 		plataformaLaunchRunning = true;
 		PlataformaSession.End();
+		CloseEverythingForPlataformaLaunch();
 		loadingScreen.gameObject.SetActive(true);
 		loadingScreen.SetAsLastSibling();
 		try
@@ -489,6 +493,23 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 			loadingScreen.gameObject.SetActive(false);
 			plataformaLaunchRunning = false;
 		}
+		//Another link arrived meanwhile: the latest one wins
+		TryStartPlataformaLaunch();
+	}
+
+	//Whatever the applicator had open (a selected child, the registration form, a popup) is closed without saving
+	void CloseEverythingForPlataformaLaunch()
+	{
+		if (audioSource != null) audioSource.Stop();
+		OnExitSession();
+		OnRemoveSelectedUserBtnPressed();
+		createNewUserPanel.SetActive(false);
+		pickANarrativePanel.gameObject.SetActive(false);
+		CloseDeleteUserPanel();
+		wrongNewUserDataPopUp.gameObject.SetActive(false);
+		logInFailedPopUp.gameObject.SetActive(false);
+		noInternetConnectionPopUp.SetActive(false);
+		dataSyncedPopUp.SetActive(false);
 	}
 
 	void ShowPlataformaError(string message)
