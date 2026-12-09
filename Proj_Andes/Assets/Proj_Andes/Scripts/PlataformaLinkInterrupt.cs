@@ -4,7 +4,8 @@ using UnityEngine.SceneManagement;
 /// <summary>
 /// A Plataforma link that arrives while a game session is running closes that session and discards it (nothing of it is
 /// saved or uploaded, and a Plataforma launch it belonged to is dropped without /complete), then goes back to the start
-/// screen, which redeems the new link. On the start screen itself the link is handled by FirebaseAnonymousLoginUI.
+/// screen, which redeems the new link. A session that is already finished (closing screen) is kept, as if the applicator
+/// had tapped continue. On the start screen itself the link is handled by FirebaseAnonymousLoginUI.
 /// </summary>
 public static class PlataformaLinkInterrupt
 {
@@ -30,7 +31,20 @@ public static class PlataformaLinkInterrupt
         if (PlataformaDeepLink.PendingToken == null || !SessionRunning) return;
         //Still on the start screen (Historias loads the story from there): wait for the session's scene
         if (Object.FindObjectOfType<FirebaseAnonymousLoginUI>() != null) return;
-        DiscardSessionForNewLaunch();
+        if (OnClosingScreenOfAFinishedSession) FinishSessionForNewLaunch();
+        else DiscardSessionForNewLaunch();
+    }
+
+    //The child already finished (the closing screen is showing and the session is Finalizado): it is kept
+    static bool OnClosingScreenOfAFinishedSession =>
+        Object.FindObjectOfType<ClosingController>() != null && TimeManager.Instance.gameState == SessionStateLeft.Finalizado;
+
+    //Same as the applicator tapping continue on the closing screen: the session is saved as finished and the app goes
+    //back to the start screen, which redeems the new link
+    static void FinishSessionForNewLaunch()
+    {
+        Debug.LogWarning("Plataforma: a new launch arrived on the closing screen, the finished session is kept");
+        GameSequencesList.Instance.GoToNextItemInList();
     }
 
     static void DiscardSessionForNewLaunch()
