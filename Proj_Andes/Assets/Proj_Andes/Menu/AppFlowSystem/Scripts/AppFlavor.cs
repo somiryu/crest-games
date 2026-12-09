@@ -17,6 +17,8 @@ public class AppFlavor : ScriptableObject
     [Tooltip("Android adaptive icon (8.0+), both layers 1024x1024. The drawing must fit the central circle of about 626 px")]
     public Texture2D adaptiveIconBackground;
     public Texture2D adaptiveIconForeground;
+    [Tooltip("Deep link scheme Plataforma (Uniandes) opens this app with: {scheme}://play?token=... Lowercase, unique per app. Empty: no deep links")]
+    public string deepLinkScheme;
 
     public const string ActiveFlavorResourcePath = "ActiveAppFlavor";
 
