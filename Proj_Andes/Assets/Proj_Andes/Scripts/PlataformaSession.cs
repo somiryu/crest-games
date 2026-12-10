@@ -19,6 +19,21 @@ public static class PlataformaSession
     public static void End() => CurrentLaunch = null;
 
     /// <summary>
+    /// Adds the launch id to a session's "prueba" document when the session belongs to the launch in progress: same
+    /// project and pin as the launched participant. Sessions not launched from Plataforma don't get the field at all.
+    /// </summary>
+    public static void AddLaunchIdTo(System.Collections.Generic.Dictionary<string, object> testDoc, UserData player)
+    {
+        if (!BelongsToCurrentLaunch(player)) return;
+        testDoc[DataIds.launchId] = CurrentLaunch.launch_id;
+    }
+
+    public static bool BelongsToCurrentLaunch(UserData player) =>
+        IsActive && player != null
+        && player.id_proyecto == CurrentLaunch.id_proyecto
+        && player.pin == CurrentLaunch.participant?.pin;
+
+    /// <summary>
     /// The profile fields Plataforma sends, as a fresh normalized profile. Codes missing in the answer are taken from the
     /// text (the profile resolves text first, then code); anything missing altogether is unknown (99).
     /// </summary>

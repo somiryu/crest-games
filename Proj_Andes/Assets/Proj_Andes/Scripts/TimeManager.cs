@@ -100,6 +100,7 @@ public class TimeManager : MonoBehaviour
         testAnalytics.Add(DataIds.age, UserDataManager.CurrUser.edad);
         testAnalytics.Add(DataIds.state, gameState.ToString());
         testAnalytics.Add(DataIds.time_Spent, timer);
+        PlataformaSession.AddLaunchIdTo(testAnalytics, UserDataManager.CurrUser);
         UserDataManager.SaveUserAnayticsPerGame(
             DataIds.test,
             testAnalytics,

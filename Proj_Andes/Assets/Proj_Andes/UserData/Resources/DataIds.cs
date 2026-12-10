@@ -86,6 +86,8 @@ public static class DataIds
     public const string grade = "grado";
     public const string state = "estado";
     public const string time_Spent = "tiempo_total";
+    //Only in sessions launched from Plataforma (Uniandes): the launch they belong to
+    public const string launchId = "launch_id";
 
 	//Size rockets analytics
 	public const string tryIndex = "cr_intento";
