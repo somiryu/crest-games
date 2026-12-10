@@ -230,7 +230,7 @@ public class UserData
 
     public UserData()
 	{
-		Debug.Log("Creating new User Data");
+		//No log here: every profile read from the local save or from Firestore goes through this constructor (1000+ per load)
 		id_jugador = Guid.NewGuid().ToString();
 		pin = "Unnamed";
 		id_proyecto = "Empty";
