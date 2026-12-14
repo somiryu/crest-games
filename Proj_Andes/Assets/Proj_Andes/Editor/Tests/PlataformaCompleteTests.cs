@@ -40,4 +40,23 @@ public class PlataformaCompleteTests
     [Test]
     public void WithoutAFinishTimeItSendsNow() =>
         Assert.AreEqual(Now, PlataformaSession.FinishedAtFor(Held(null), closingNow: false, Now));
+
+    static HeldLaunch WithFinished(bool finished)
+    {
+        var h = new HeldLaunch();
+        h.sessionIds.Add("s1");
+        if (finished) h.finishedSessionIds.Add("s1");
+        return h;
+    }
+
+    [TestCase(true, true, false, PlataformaSession.HeldAction.Wait)]       //Historias between stories: the popup decides
+    [TestCase(false, true, false, PlataformaSession.HeldAction.Wait)]      //a story was started and left: nothing to report yet
+    [TestCase(true, false, false, PlataformaSession.HeldAction.Complete)]  //Juegos right after its session
+    [TestCase(false, false, false, PlataformaSession.HeldAction.Wait)]     //Juegos session still to be played
+    [TestCase(true, true, true, PlataformaSession.HeldAction.Complete)]    //app reopened with finished stories
+    [TestCase(true, false, true, PlataformaSession.HeldAction.Complete)]   //app reopened after a finished Juegos session
+    [TestCase(false, true, true, PlataformaSession.HeldAction.Discard)]    //app reopened, nothing was finished
+    [TestCase(false, false, true, PlataformaSession.HeldAction.Discard)]
+    public void WhatTheStartScreenDoes(bool finished, bool narrativeApp, bool notInProgress, PlataformaSession.HeldAction expected) =>
+        Assert.AreEqual(expected, PlataformaSession.ActionFor(WithFinished(finished), isTheLaunchInProgress: !notInProgress, narrativeApp));
 }

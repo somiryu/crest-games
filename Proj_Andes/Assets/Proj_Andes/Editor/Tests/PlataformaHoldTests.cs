@@ -186,4 +186,21 @@ public class PlataformaHoldTests
         CollectionAssert.AreEqual(new[] { 2 }, held.finishedNarratives, "only a story that reached its closing screen counts");
         Assert.AreEqual(1, held.sessionNarratives["story1-cut"]);
     }
+
+    [Test]
+    public void CompletingDeletesTheStoryLeftUnfinished()
+    {
+        PlataformaSession.BeginAndHold(Launch(), Profile(), profileOnServer: false);
+        PlataformaLaunchStore.AddSessionToCurrent("done", narrative: 1);
+        PlataformaLaunchStore.AddSessionToCurrent("cut", narrative: 2);
+        PlataformaLaunchStore.MarkFinishedInCurrent("done", System.DateTime.UtcNow);
+        Queue(DataIds.test, "done", "done");
+        Queue(DataIds.test, "cut", "cut");
+        Queue(DataIds.test, "normal", "normal");
+
+        PlataformaSession.ReleaseCompleted(PlataformaLaunchStore.Find(21));
+        CollectionAssert.AreEquivalent(new[] { "done", "normal" }, DatabaseManager.pendingSessionsToUpload[DataIds.test].Keys);
+        Assert.IsFalse(PlataformaSession.IsActive);
+        Assert.IsFalse(PlataformaLaunchStore.IsHeldProfile("p1"), "the profile uploads with its sessions");
+    }
 }

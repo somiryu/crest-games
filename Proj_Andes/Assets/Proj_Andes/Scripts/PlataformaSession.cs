@@ -102,9 +102,33 @@ public static class PlataformaSession
         return nowUtc;
     }
 
-    /// <summary>Plataforma recorded the launch: it stops being held, so its sessions and profile upload normally.</summary>
+    public enum HeldAction
+    {
+        Wait,     //the launch in progress: Historias waits for the applicator's choice, Juegos for its session to finish
+        Complete, //it has finished sessions: Plataforma is told, then it is uploaded
+        Discard,  //left (app closed, new link) without any finished session: nothing to report, its leftovers are deleted
+    }
+
+    /// <summary>What the start screen does with a held launch. Pure, so it can be tested.</summary>
+    public static HeldAction ActionFor(HeldLaunch held, bool isTheLaunchInProgress, bool narrativeApp)
+    {
+        if (isTheLaunchInProgress)
+            return !narrativeApp && held.HasFinishedSessions ? HeldAction.Complete : HeldAction.Wait;
+        return held.HasFinishedSessions ? HeldAction.Complete : HeldAction.Discard;
+    }
+
+    /// <summary>
+    /// Plataforma recorded the launch: it stops being held, so its sessions and profile upload normally. A session it
+    /// left unfinished (the app was closed mid-story) is deleted first, it was never reported.
+    /// </summary>
     public static void ReleaseCompleted(HeldLaunch held)
     {
+        foreach (var sessionId in held.sessionIds)
+        {
+            if (held.finishedSessionIds.Contains(sessionId)) continue;
+            DatabaseManager.RemoveSessionDocs(DatabaseManager.pendingSessionsToUpload, sessionId);
+            DatabaseManager.RemoveSessionDocs(UserDataManager.userAnayticsPerGame, sessionId);
+        }
         PlataformaLaunchStore.Release(held.LaunchId);
         if (IsActive && CurrentLaunch.launch_id == held.LaunchId) End();
         //Its profile is uploaded together with its sessions, like any profile with a finished session

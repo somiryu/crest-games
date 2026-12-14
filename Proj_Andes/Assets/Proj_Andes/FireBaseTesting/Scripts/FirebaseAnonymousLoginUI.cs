@@ -432,9 +432,9 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 			if (AppVersion.IsOutdated(DatabaseManager.minAppVersion)) ShowOutdatedVersionPanel();
 		}
 		usersReady = true;
-		//A finished Juegos launch is reported to Plataforma (also one left pending when the app was closed); then, if the
-		//app was opened by a Plataforma link, the new launch replaces the manual registration
-		yield return CompleteFinishedJuegosLaunches();
+		//Launches held on this tablet are completed (Juegos right after its session; any launch left when the app was
+		//closed) or discarded; then, if the app was opened by a Plataforma link, the new launch replaces the registration
+		yield return ResolveHeldPlataformaLaunches();
 		//Back from a story of a Plataforma launch: close the launch or play another story (unless a new link arrived)
 		if (PlataformaDeepLink.PendingToken == null && ShouldAskPlataformaNextStep()) ShowPlataformaNextStep();
 		TryStartPlataformaLaunch();
@@ -477,6 +477,12 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 				ShowPlataformaError(PlataformaClient.MessageFor(PlataformaClient.Status.NoConnection));
 				yield break;
 			}
+
+			//The earlier launch is closed first with what it finished (the applicator is opening a new one)
+			foreach (var old in new List<HeldLaunch>(PlataformaLaunchStore.All))
+				if (old.HasFinishedSessions) yield return CompletePlataformaLaunch(old, showMessages: false);
+			loadingScreen.gameObject.SetActive(true);
+			loadingScreen.SetAsLastSibling();
 
 			PlataformaClient.RedeemResult redeem = null;
 			yield return PlataformaClient.Redeem(token, r => redeem = r);
@@ -542,18 +548,36 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 	bool plataformaCompleting;
 	public const string PlataformaCompletedMessage = "Listo. La actividad quedó registrada en Plataforma. Puedes volver a Plataforma.";
 	public const string PlataformaRejectedMessage = "Plataforma no aceptó el cierre de la actividad (venció o sus datos no coinciden). Los datos de esa actividad se borraron de esta tableta. Vuelve a lanzarla desde Plataforma.";
+	public const string PlataformaUnfinishedMessage = "La actividad de Plataforma quedó sin terminar. Ábrela de nuevo desde Plataforma.";
 	public const string PlataformaRetryMessage = "No se pudo avisar a Plataforma que la actividad terminó. Los datos quedan guardados en esta tableta y se enviarán la próxima vez que se abra MiniSEL con internet.";
 
-	//Juegos has a single session per launch: once it is finished the launch is completed, with no question
-	IEnumerator CompleteFinishedJuegosLaunches()
+	//Juegos has a single session per launch: once it is finished the launch is completed, with no question. Historias
+	//waits for the applicator's choice. A launch that isn't in progress anymore (the app was closed) is completed with
+	//what was finished, or discarded if nothing was.
+	IEnumerator ResolveHeldPlataformaLaunches()
 	{
-		if (GameSequencesList.isTheNarrativeSequence) yield break;
-		foreach (var held in new System.Collections.Generic.List<HeldLaunch>(PlataformaLaunchStore.All))
-			if (held.HasFinishedSessions) yield return CompletePlataformaLaunch(held);
+		foreach (var held in new List<HeldLaunch>(PlataformaLaunchStore.All))
+		{
+			var inProgress = PlataformaSession.IsActive && PlataformaSession.CurrentLaunch.launch_id == held.LaunchId;
+			switch (PlataformaSession.ActionFor(held, inProgress, GameSequencesList.isTheNarrativeSequence))
+			{
+				case PlataformaSession.HeldAction.Complete:
+					yield return CompletePlataformaLaunch(held);
+					break;
+				case PlataformaSession.HeldAction.Discard:
+					PlataformaSession.DiscardHeld(held);
+					RebuildUsersList();
+					ShowPlataformaError(PlataformaUnfinishedMessage);
+					break;
+			}
+		}
 	}
 
-	/// <summary>Tells Plataforma the launch was completed and, only then, uploads its sessions and profile.</summary>
-	IEnumerator CompletePlataformaLaunch(HeldLaunch held)
+	/// <summary>
+	/// Tells Plataforma the launch was completed and, only then, uploads its sessions and profile. Without messages when
+	/// a new link is being opened (its own screens follow); a rejection is still logged.
+	/// </summary>
+	IEnumerator CompletePlataformaLaunch(HeldLaunch held, bool showMessages = true)
 	{
 		plataformaCompleting = true;
 		loadingScreen.gameObject.SetActive(true);
@@ -572,17 +596,17 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 					PlataformaSession.ReleaseCompleted(held);
 					DatabaseManager.SaveUserDatasList(UserDataManager.Instance.usersDatas, UserDataManager.userAnayticsPerGame, mustSaveInDataBase: true, ignoreEmptyUser: true);
 					while (!DatabaseManager.savingIsDone) yield return null;
-					ShowPlataformaMessage(PlataformaCompletedMessage);
+					if (showMessages) ShowPlataformaMessage(PlataformaCompletedMessage);
 					break;
 				case PlataformaSession.CompleteOutcome.Rejected:
 					Debug.LogError($"Plataforma rejected the completion of launch {held.LaunchId}: {result.status}. Its data was deleted.");
 					PlataformaSession.DiscardHeld(held);
 					RebuildUsersList();
-					ShowPlataformaError(PlataformaRejectedMessage);
+					if (showMessages) ShowPlataformaError(PlataformaRejectedMessage);
 					break;
 				default:
 					if (result.status == PlataformaClient.Status.BadRequest) Debug.LogError($"Plataforma: /complete of launch {held.LaunchId} was malformed");
-					ShowPlataformaError(PlataformaRetryMessage);
+					if (showMessages) ShowPlataformaError(PlataformaRetryMessage);
 					break;
 			}
 		}
