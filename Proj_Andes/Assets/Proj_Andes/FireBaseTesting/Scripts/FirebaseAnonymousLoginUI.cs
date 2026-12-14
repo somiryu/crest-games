@@ -476,7 +476,12 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 				yield break;
 			}
 
-			PlataformaSession.Begin(redeem.launch);
+			//An earlier launch that never finished a session has nothing to report to Plataforma: its leftovers are deleted.
+			//One with finished sessions stays held (it is completed before a new launch in a later step).
+			foreach (var old in new System.Collections.Generic.List<HeldLaunch>(PlataformaLaunchStore.All))
+				if (!old.HasFinishedSessions && old.LaunchId != redeem.launch.launch_id) PlataformaSession.DiscardHeld(old);
+
+			PlataformaSession.BeginAndHold(redeem.launch, resolved.profile, resolved.onServer);
 			UserDataManager.CurrInstitutionCode = redeem.launch.id_proyecto;
 			UserDataManager.Instance.RegisterNewUser(resolved.profile);
 			UserDataManager.Instance.SaveDataToRemoteDataBase(); //local save only
@@ -755,6 +760,8 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
     public void OnReadyConfirmBtnPressed()
 	{
 		UserDataManager.CurrTestID = Guid.NewGuid().ToString();
+		//A session of the Plataforma launch is held on this tablet until the launch is completed
+		if (PlataformaSession.BelongsToCurrentLaunch(UserDataManager.CurrUser)) PlataformaLaunchStore.AddSessionToCurrent(UserDataManager.CurrTestID);
 		//The minigames profile is uploaded together with its first finished session, so it never stays alone in the database
 		if (GameSequencesList.isTheNarrativeSequence) DatabaseManager.AddPendingUserData(UserDataManager.CurrUser);
 		TimeManager.Instance.gameState = SessionStateLeft.Abandonado;

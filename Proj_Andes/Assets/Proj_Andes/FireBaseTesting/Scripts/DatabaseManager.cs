@@ -306,7 +306,7 @@ public static class DatabaseManager
 				foreach (var user in pendingUsers.datas) user.NormalizeFields();
 				pendingUserDatasToUpload.AddRange(pendingUsers.datas);
 			}
-            pendingSyncronizedUsersAmount = pendingUserDatasToUpload.Count;
+            pendingSyncronizedUsersAmount = pendingUserDatasToUpload.FindAll(x => !PlataformaLaunchStore.IsHeldProfile(x.id_jugador)).Count;
 		}
 		else pendingUserDatasToUpload = new List<UserData>();
 
@@ -314,7 +314,7 @@ public static class DatabaseManager
         {
             var foundPendingSessionsToUpload = JsonConvert.DeserializeObject<FullSessionData>(PlayerPrefs.GetString(pendingSessionsJSONKey));
             if (foundPendingSessionsToUpload != null && foundPendingSessionsToUpload.analytics != null) pendingSessionsToUpload.AddRange(foundPendingSessionsToUpload.analytics);
-            pendingSyncronizedSessionsAmount = pendingSessionsToUpload.Count;
+            pendingSyncronizedSessionsAmount = PlataformaLaunchStore.WithoutHeldSessions(pendingSessionsToUpload).Count;
         }
         else pendingSessionsToUpload = new Dictionary<string, Dictionary<string, Dictionary<string, object>>>();
 
@@ -323,7 +323,7 @@ public static class DatabaseManager
             //Whatever an abandoned session left on this tablet (also from older versions) is not uploaded
             var discarded = RemoveUnfinishedSessions(pendingSessionsToUpload);
             if (discarded > 0) Debug.Log("Discarded " + discarded + " documents of sessions that were never finished");
-            pendingSyncronizedSessionsAmount = pendingSessionsToUpload.Count;
+            pendingSyncronizedSessionsAmount = PlataformaLaunchStore.WithoutHeldSessions(pendingSessionsToUpload).Count;
         }
 	}
 
@@ -357,6 +357,26 @@ public static class DatabaseManager
             Debug.LogError("Failed to delete user " + userID + " from database: " + e.Message);
         }
 	}
+
+    /// <summary>Saves on the tablet the profiles and what is queued, without uploading anything.</summary>
+    public static void SaveLocalCopy()
+    {
+        SaveUsersLocally();
+        SavePendingLocally();
+    }
+
+    //What is still queued after an upload (held Plataforma data, or what arrived meanwhile) stays saved on the tablet
+    static void SavePendingLocally()
+    {
+        if (pendingUserDatasToUpload.Count == 0) PlayerPrefs.DeleteKey(pendingUserJSONKey);
+        else PlayerPrefs.SetString(pendingUserJSONKey, JsonConvert.SerializeObject(new LocalSaveUsersList { datas = pendingUserDatasToUpload }));
+
+        var sessions = OnlyFinishedSessionsAreUploaded
+            ? FinishedSessionsOnly(pendingSessionsToUpload)
+            : new Dictionary<string, Dictionary<string, Dictionary<string, object>>>(pendingSessionsToUpload);
+        if (sessions.Count == 0) PlayerPrefs.DeleteKey(pendingSessionsJSONKey);
+        else PlayerPrefs.SetString(pendingSessionsJSONKey, JsonConvert.SerializeObject(new FullSessionData { analytics = sessions }));
+    }
 
     static void SaveUsersLocally()
     {
@@ -436,8 +456,11 @@ public static class DatabaseManager
 
         currLoadProgress = 0;
         var currLoadedObjs = 0;
-        var sessionsToUpload = OnlyFinishedSessionsAreUploaded ? FinishedSessionsOnly(pendingSessionsToUpload) : pendingSessionsToUpload;
-        var totalLoadNeeded = pendingUserDatasToUpload.Count + sessionsToUpload.Count;
+        //A Plataforma launch's sessions and profile wait on this tablet until Plataforma is told it was completed
+        var sessionsToUpload = PlataformaLaunchStore.WithoutHeldSessions(
+            OnlyFinishedSessionsAreUploaded ? FinishedSessionsOnly(pendingSessionsToUpload) : pendingSessionsToUpload);
+        var usersToUpload = pendingUserDatasToUpload.FindAll(x => !PlataformaLaunchStore.IsHeldProfile(x.id_jugador));
+        var totalLoadNeeded = usersToUpload.Count + sessionsToUpload.Count;
 
 		testAmountsSavedToDataBase = 0;
 
@@ -445,11 +468,11 @@ public static class DatabaseManager
         //If something fails the pending data is kept locally so it's retried on the next sync.
         try
         {
-            for (int i = 0; i < pendingUserDatasToUpload.Count; i++)
+            for (int i = 0; i < usersToUpload.Count; i++)
             {
                 currLoadedObjs++;
                 currLoadProgress = Mathf.InverseLerp(0, totalLoadNeeded, currLoadedObjs);
-                var updatedData = DatabaseManager.userDatas.Find(x => x.id_jugador == pendingUserDatasToUpload[i].id_jugador);
+                var updatedData = DatabaseManager.userDatas.Find(x => x.id_jugador == usersToUpload[i].id_jugador);
                 if (updatedData == null) continue;
                 updatedData.NormalizeFields();
                 Debug.Log("Will save user: " + updatedData.pin);
@@ -480,20 +503,15 @@ public static class DatabaseManager
 
             if (hasInternetConnection)
             {
-                if (ReferenceEquals(sessionsToUpload, pendingSessionsToUpload)) pendingSessionsToUpload.Clear();
-                else
+                //only what was uploaded leaves the queue (held Plataforma data and anything queued meanwhile stays)
+                foreach (var uploaded in sessionsToUpload)
                 {
-                    //only what was uploaded leaves the queue
-                    foreach (var uploaded in sessionsToUpload)
-                    {
-                        if (!pendingSessionsToUpload.TryGetValue(uploaded.Key, out var queued)) continue;
-                        foreach (var docID in uploaded.Value.Keys) queued.Remove(docID);
-                        if (queued.Count == 0) pendingSessionsToUpload.Remove(uploaded.Key);
-                    }
+                    if (!pendingSessionsToUpload.TryGetValue(uploaded.Key, out var queued)) continue;
+                    foreach (var docID in uploaded.Value.Keys) queued.Remove(docID);
+                    if (queued.Count == 0) pendingSessionsToUpload.Remove(uploaded.Key);
                 }
-                pendingUserDatasToUpload.Clear();
-                PlayerPrefs.DeleteKey(pendingUserJSONKey);
-                PlayerPrefs.DeleteKey(pendingSessionsJSONKey);
+                foreach (var uploadedUser in usersToUpload) pendingUserDatasToUpload.Remove(uploadedUser);
+                SavePendingLocally();
             }
             Debug.Log("Finished saving to database");
         }

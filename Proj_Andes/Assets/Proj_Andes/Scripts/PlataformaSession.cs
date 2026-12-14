@@ -19,6 +19,46 @@ public static class PlataformaSession
     public static void End() => CurrentLaunch = null;
 
     /// <summary>
+    /// The launch starts: its profile is kept on this tablet (it survives the profile list being reloaded) and, like its
+    /// sessions, isn't uploaded until Plataforma is told the launch was completed.
+    /// </summary>
+    public static void BeginAndHold(PlataformaClient.Launch launch, UserData profile, bool profileOnServer)
+    {
+        Begin(launch);
+        PlataformaLaunchStore.Hold(launch, profile.id_jugador, profileOnServer);
+        DatabaseManager.AddPendingUserData(profile);
+    }
+
+    /// <summary>
+    /// Deletes everything a held launch left on this tablet (its sessions, and its profile if it never reached Firestore)
+    /// and stops holding it. A profile that is in Firestore keeps its server copy, which comes back on the next reload.
+    /// </summary>
+    public static void DiscardHeld(HeldLaunch held)
+    {
+        if (held == null) return;
+        var removed = 0;
+        foreach (var sessionId in held.sessionIds)
+        {
+            removed += DatabaseManager.RemoveSessionDocs(DatabaseManager.pendingSessionsToUpload, sessionId);
+            removed += DatabaseManager.RemoveSessionDocs(UserDataManager.userAnayticsPerGame, sessionId);
+        }
+        PlataformaLaunchStore.Release(held.LaunchId);
+        //The same child may have been launched again: that launch still needs the profile
+        if (!PlataformaLaunchStore.IsHeldProfile(held.profileId))
+        {
+            DatabaseManager.pendingUserDatasToUpload.RemoveAll(x => x.id_jugador == held.profileId);
+            if (!held.profileOnServer)
+            {
+                DatabaseManager.userDatas.RemoveAll(x => x.id_jugador == held.profileId);
+                DatabaseManager.ForgetLocalOnlyProfile(held.profileId);
+            }
+        }
+        if (IsActive && CurrentLaunch.launch_id == held.LaunchId) End();
+        DatabaseManager.SaveLocalCopy();
+        Debug.Log($"Plataforma: launch {held.LaunchId} discarded, {removed} documents removed");
+    }
+
+    /// <summary>
     /// Adds the launch id to a session's "prueba" document when the session belongs to the launch in progress: same
     /// project and pin as the launched participant. Sessions not launched from Plataforma don't get the field at all.
     /// </summary>
@@ -80,6 +120,8 @@ public static class PlataformaSession
         public bool projectMissing;
         public UserData profile;
         public bool created;
+        /// <summary>The profile was found in Firestore (not only on this tablet).</summary>
+        public bool onServer;
     }
 
     /// <summary>
@@ -144,9 +186,10 @@ public static class PlataformaSession
         if (profile == null)
             profile = UserDataManager.Instance.usersDatas.Find(x => x.id_proyecto == launch.id_proyecto && x.pin == launch.participant.pin);
 
+        var onServer = matches.Count > 0;
         var created = profile == null;
         if (created) profile = fromPlataforma;
         else ApplyTo(profile, fromPlataforma);
-        done(new ProfileResult { ok = true, profile = profile, created = created });
+        done(new ProfileResult { ok = true, profile = profile, created = created, onServer = onServer });
     }
 }
