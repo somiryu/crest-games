@@ -20,6 +20,10 @@ public class HeldLaunch
     public List<string> finishedSessionIds = new List<string>();
     /// <summary>When the last session was finished (UTC, ISO 8601).</summary>
     public string lastFinishedAtUtc;
+    /// <summary>Historias: the story (1, 2, 3...) each session played.</summary>
+    public Dictionary<string, int> sessionNarratives = new Dictionary<string, int>();
+    /// <summary>Historias: the stories already finished in this launch (a story can't be played twice in a launch).</summary>
+    public List<int> finishedNarratives = new List<int>();
 
     public long LaunchId => launch?.launch_id ?? 0;
     public bool HasFinishedSessions => finishedSessionIds.Count > 0;
@@ -57,12 +61,13 @@ public static class PlataformaLaunchStore
         return h;
     }
 
-    /// <summary>A session of the launch in progress started.</summary>
-    public static void AddSessionToCurrent(string sessionId)
+    /// <summary>A session of the launch in progress started (narrative: the story it plays, 0 in Juegos).</summary>
+    public static void AddSessionToCurrent(string sessionId, int narrative = 0)
     {
         var h = Current;
         if (h == null || string.IsNullOrEmpty(sessionId) || h.sessionIds.Contains(sessionId)) return;
         h.sessionIds.Add(sessionId);
+        if (narrative > 0) h.sessionNarratives[sessionId] = narrative;
         Save();
     }
 
@@ -72,6 +77,8 @@ public static class PlataformaLaunchStore
         var h = Current;
         if (h == null || !h.sessionIds.Contains(sessionId)) return;
         if (!h.finishedSessionIds.Contains(sessionId)) h.finishedSessionIds.Add(sessionId);
+        if (h.sessionNarratives.TryGetValue(sessionId, out var narrative) && !h.finishedNarratives.Contains(narrative))
+            h.finishedNarratives.Add(narrative);
         h.lastFinishedAtUtc = finishedAtUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
         Save();
     }

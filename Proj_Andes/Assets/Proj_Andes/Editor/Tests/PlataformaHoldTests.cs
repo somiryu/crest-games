@@ -173,4 +173,17 @@ public class PlataformaHoldTests
         Assert.AreEqual(1, DatabaseManager.pendingUserDatasToUpload.Count);
         Assert.IsTrue(PlataformaSession.IsActive, "launch 22 is still the one in progress");
     }
+
+    [Test]
+    public void FinishedStoriesOfTheLaunchAreRemembered()
+    {
+        PlataformaSession.BeginAndHold(Launch(), Profile(), profileOnServer: false);
+        PlataformaLaunchStore.AddSessionToCurrent("story2", narrative: 2);
+        PlataformaLaunchStore.AddSessionToCurrent("story1-cut", narrative: 1);
+        PlataformaLaunchStore.MarkFinishedInCurrent("story2", System.DateTime.UtcNow);
+        PlataformaLaunchStore.ReloadForTests();
+        var held = PlataformaLaunchStore.Find(21);
+        CollectionAssert.AreEqual(new[] { 2 }, held.finishedNarratives, "only a story that reached its closing screen counts");
+        Assert.AreEqual(1, held.sessionNarratives["story1-cut"]);
+    }
 }

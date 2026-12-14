@@ -46,6 +46,8 @@ public class GameUIController : MonoBehaviour, ITimeManagement
         homeBtn.onClick.AddListener(OpenMenu);
         continueBtn.onClick.AddListener(Continue);
         exitBtn.onClick.AddListener(OnExitPressed);
+        //A story started in a Plataforma launch can't be abandoned (only a new Plataforma link interrupts it)
+        if (GameSequencesList.isTheNarrativeSequence && PlataformaSession.IsActive) exitBtn.gameObject.SetActive(false);
         if (exitConfirmPanel != null)
         {
             exitConfirmPanel.SetActive(false);

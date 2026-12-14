@@ -116,6 +116,12 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 	[SerializeField] GameObject dataSyncedPopUp;
 	[SerializeField] TMP_Text dataSyncedLabel;
 
+	[Header("Plataforma: after each story")]
+	[SerializeField] GameObject plataformaNextStepPanel;
+	[SerializeField] TMP_Text plataformaNextStepLabel;
+	[SerializeField] Button plataformaCloseLaunchBtn;
+	[SerializeField] Button plataformaAnotherStoryBtn;
+
 	[Header("Insert Code screen")]
 	[SerializeField] GameObject insertCodePanel;
 	[SerializeField] TMP_InputField insertCodeInputF;
@@ -172,6 +178,13 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 
 		cancelAfterLogBtn.onClick.AddListener(() =>
 		{
+			//In a Plataforma launch the child can't be changed: Historias goes back to the stories, Juegos hides the button
+			if (PlataformaSession.IsActive && GameSequencesList.isTheNarrativeSequence)
+			{
+				afterLogInPanel.SetActive(false);
+				OnSelectedUser(UserDataManager.CurrUser.id_jugador);
+				return;
+			}
 			OnExitSession();
 			selectUserContainer.gameObject.SetActive(false);
 		}
@@ -200,6 +213,10 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 		noInternetConnectionPopUpOkBtn.onClick.AddListener(() => noInternetConnectionPopUp.SetActive(false));
 
 		dataSyncedPopUpOkBtn.onClick.AddListener(() => dataSyncedPopUp.SetActive(false));
+
+		plataformaNextStepPanel.SetActive(false);
+		plataformaCloseLaunchBtn.onClick.AddListener(OnPlataformaCloseLaunchPressed);
+		plataformaAnotherStoryBtn.onClick.AddListener(OnPlataformaAnotherStoryPressed);
 
 		confirmUserBtn.gameObject.SetActive(false);
 
@@ -418,6 +435,8 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 		//A finished Juegos launch is reported to Plataforma (also one left pending when the app was closed); then, if the
 		//app was opened by a Plataforma link, the new launch replaces the manual registration
 		yield return CompleteFinishedJuegosLaunches();
+		//Back from a story of a Plataforma launch: close the launch or play another story (unless a new link arrived)
+		if (PlataformaDeepLink.PendingToken == null && ShouldAskPlataformaNextStep()) ShowPlataformaNextStep();
 		TryStartPlataformaLaunch();
 	}
 
@@ -517,6 +536,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 		logInFailedPopUp.gameObject.SetActive(false);
 		noInternetConnectionPopUp.SetActive(false);
 		dataSyncedPopUp.SetActive(false);
+		plataformaNextStepPanel.SetActive(false);
 	}
 
 	bool plataformaCompleting;
@@ -571,6 +591,61 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 			loadingScreen.gameObject.SetActive(false);
 			plataformaCompleting = false;
 		}
+	}
+
+	static bool ShouldAskPlataformaNextStep() =>
+		GameSequencesList.isTheNarrativeSequence && PlataformaLaunchStore.Current != null && PlataformaLaunchStore.Current.HasFinishedSessions;
+
+	/// <summary>Historias stories that are left for the launch in progress (a story can't be played twice).</summary>
+	List<int> StoriesLeftInLaunch()
+	{
+		var done = PlataformaLaunchStore.Current?.finishedNarratives ?? new List<int>();
+		return btnsPerNarrative.ConvertAll(b => b.narrative).FindAll(n => !done.Contains(n));
+	}
+
+	void ShowPlataformaNextStep()
+	{
+		var left = StoriesLeftInLaunch().Count;
+		plataformaNextStepLabel.SetText(left > 0
+			? "Historia terminada. ¿Cerrar sesión en Plataforma o continuar con otra historia?"
+			: "Se jugaron todas las historias. Cierra la sesión en Plataforma.");
+		plataformaAnotherStoryBtn.gameObject.SetActive(left > 0);
+		plataformaNextStepPanel.transform.SetAsLastSibling();
+		plataformaNextStepPanel.SetActive(true);
+	}
+
+	void OnPlataformaCloseLaunchPressed()
+	{
+		plataformaNextStepPanel.SetActive(false);
+		var held = PlataformaLaunchStore.Current;
+		if (held != null) StartCoroutine(CompleteThenCheckLinks(held));
+	}
+
+	IEnumerator CompleteThenCheckLinks(HeldLaunch held)
+	{
+		yield return CompletePlataformaLaunch(held);
+		TryStartPlataformaLaunch();
+	}
+
+	void OnPlataformaAnotherStoryPressed()
+	{
+		plataformaNextStepPanel.SetActive(false);
+		var held = PlataformaLaunchStore.Current;
+		if (held != null) OnSelectedUser(held.profileId);
+	}
+
+	//The stories already played in the launch can't be chosen again; nothing stays selected from the previous story
+	void RefreshStoriesForPlataforma()
+	{
+		var left = StoriesLeftInLaunch();
+		foreach (var b in btnsPerNarrative)
+		{
+			var available = left.Contains(b.narrative);
+			b.btn.interactable = available;
+			if (b.btn.TryGetComponent(out CanvasGroup group)) group.alpha = available ? 1f : 0.4f;
+			b.highlight.gameObject.SetActive(false);
+		}
+		selectedNarrativeBtn.interactable = false;
 	}
 
 	void ShowPlataformaMessage(string message)
@@ -632,6 +707,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
             else btnsPerNarrative[i].highlight.gameObject.SetActive(false);
         }
 		narratives.forcedScene = narIdx;
+		selectedNarrativeBtn.interactable = true;
 	}
 	/// <summary>
 	/// Only the student's pin is required here (the project code is asked for before, in its own panel).
@@ -769,9 +845,11 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 		userNameHeader.text = data.pin;
 		userNameExitPanel.text = data.pin;
 
-		wantsToExitSessionBtn.gameObject.SetActive(true);
+		//In a Plataforma launch the child can't be changed from here
+		wantsToExitSessionBtn.gameObject.SetActive(!PlataformaSession.IsActive);
 
 		UserDataManager.Instance.SetCurrUser(id);
+		if (GameSequencesList.isTheNarrativeSequence && PlataformaSession.IsActive) RefreshStoriesForPlataforma();
 
 		if (GameSequencesList.isTheNarrativeSequence) pickANarrativePanel.gameObject.SetActive(GameSequencesList.isTheNarrativeSequence);
 		else ContinueOrNewGame();
@@ -779,6 +857,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 	void ContinueOrNewGame()
 	{
 		afterLogInPanel.SetActive(true);
+		cancelAfterLogBtn.gameObject.SetActive(!(PlataformaSession.IsActive && !GameSequencesList.isTheNarrativeSequence));
 
 		var currClip = UserDataManager.CurrUser.UsesFeminineContent ? welcomeFAudio : welcomeMAudio;
 		audioSource.clip = currClip;
@@ -824,7 +903,8 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 	{
 		UserDataManager.CurrTestID = Guid.NewGuid().ToString();
 		//A session of the Plataforma launch is held on this tablet until the launch is completed
-		if (PlataformaSession.BelongsToCurrentLaunch(UserDataManager.CurrUser)) PlataformaLaunchStore.AddSessionToCurrent(UserDataManager.CurrTestID);
+		if (PlataformaSession.BelongsToCurrentLaunch(UserDataManager.CurrUser))
+			PlataformaLaunchStore.AddSessionToCurrent(UserDataManager.CurrTestID, GameSequencesList.isTheNarrativeSequence ? currNextNarrIdx + 1 : 0);
 		//The minigames profile is uploaded together with its first finished session, so it never stays alone in the database
 		if (GameSequencesList.isTheNarrativeSequence) DatabaseManager.AddPendingUserData(UserDataManager.CurrUser);
 		TimeManager.Instance.gameState = SessionStateLeft.Abandonado;
