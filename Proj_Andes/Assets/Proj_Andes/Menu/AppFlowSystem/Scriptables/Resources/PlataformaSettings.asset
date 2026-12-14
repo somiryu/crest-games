@@ -13,5 +13,5 @@ MonoBehaviour:
   m_Name: PlataformaSettings
   m_EditorClassIdentifier: 
   editorCmsUrl: http://localhost:5173
-  developmentCmsUrl: 
+  developmentCmsUrl: https://minisel.uniandes.edu.co
   releaseCmsUrl: https://minisel.uniandes.edu.co
