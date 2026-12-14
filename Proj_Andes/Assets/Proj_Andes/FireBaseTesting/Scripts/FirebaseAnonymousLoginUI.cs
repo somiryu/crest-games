@@ -356,6 +356,12 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 
 	void OnInsertCodeFinished()
 	{
+		//A Plataforma project is only played through Plataforma's links
+		if (PlataformaProjects.IsPlataforma(insertCodeInputF.text))
+		{
+			ShowPlataformaError(PlataformaProjects.BlockedMessage);
+			return;
+		}
 		UserDataManager.CurrInstitutionCode = insertCodeInputF.text;
 		insertCodePanel.gameObject.SetActive(false);
 	}
@@ -368,6 +374,8 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 		Debug.Log("Rebuilding user datas: user amounts found: " + users.Count);
 		for (int i = 0; i < users.Count; i++) 
 		{
+			//Children of Plataforma projects can't be chosen by hand (a Plataforma link selects them directly)
+			if (PlataformaProjects.IsPlataforma(users[i].id_proyecto)) continue;
 			var newBtn = userBtnsPool.GetNewItem();
 			newBtn.Init(users[i].pin, this);
 			currBtnsByDataID.Add(newBtn, users[i].id_jugador);
@@ -423,6 +431,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 					usersSynced, testAmounts));
 			}
 		}
+		if (UserDataManager.Instance.HasInternet) yield return PlataformaProjects.Refresh(timeoutSeconds: 5);
 		RebuildUsersList();
 
 		//Checked after the sync, so what this tablet already played is uploaded while the rules still accept this version
