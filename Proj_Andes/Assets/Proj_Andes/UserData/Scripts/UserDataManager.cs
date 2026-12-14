@@ -126,7 +126,7 @@ public class UserDataManager : ScriptableObject
     }
 
 	/// <summary>
-	/// The minigames session reached the closing scene: it is finished, so its documents (and the child's profile, which
+	/// The session (minigames or a story) reached the closing scene: it is finished, so its documents (and the child's profile, which
 	/// is only uploaded together with a finished session) are queued for upload.
 	/// </summary>
 	public static void CommitFinishedSession()
@@ -140,8 +140,8 @@ public class UserDataManager : ScriptableObject
 	}
 
 	/// <summary>
-	/// The minigames session was abandoned: everything it generated is discarded, nothing is uploaded and the child
-	/// has to start the whole game again.
+	/// The session (minigames or a story) was abandoned: everything it generated is discarded, nothing is uploaded and the child
+	/// has to start it again from the beginning.
 	/// </summary>
 	public static void DiscardCurrentSession()
 	{
@@ -173,8 +173,7 @@ public class UserDataManager : ScriptableObject
 	public static void OnUserQuit()
 	{
 		Debug.Log("Calling on user quit---!");
-		if (GameSequencesList.isTheNarrativeSequence) SaveNarrativeResumePoint();
-		else ResetResumePoint(CurrUser);
+		ResetResumePoint(CurrUser);
 
 		if (TimeManager.Instance.gameState != SessionStateLeft.Finalizado) TimeManager.Instance.gameState = SessionStateLeft.Abandonado;
 		TimeManager.Instance.ResetSessionTimerAndSave();
@@ -186,24 +185,6 @@ public class UserDataManager : ScriptableObject
 		UserDataManager.Instance.SaveDataToRemoteDataBase();
 	}
 
-
-	//The narratives app still resumes where the child left
-	static void SaveNarrativeResumePoint()
-	{
-		CurrUser.CheckPointIdx = GameSequencesList.Instance.goToGameGroupIdx;
-		var currSequence = GameSequencesList.Instance.GetGameSequence();
-		CurrUser.CheckPointSubIdx = currSequence.GetCurrItemIdx();
-		if (currSequence is MinigameGroups group) CurrUser.itemsPlayedIdxs = group.GetItemsPlayedData();
-		else CurrUser.itemsPlayedIdxs.Clear();
-
-		var dialogSystem = DialoguesDisplayerUI.Instance;
-		if (dialogSystem != null && dialogSystem.SaveNavSequence)
-		{
-			//Store navigation info
-			CurrUser.narrativeNavCheckPointsNodes = dialogSystem.GetCurrNavigationNodes();
-		}
-		else CurrUser.narrativeNavCheckPointsNodes = null;
-	}
 
 	//Doing this to avoid an issue that happens if you call resources from a "Task" (Happening when user just logged in)
 	public static void Init()

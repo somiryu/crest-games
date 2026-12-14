@@ -23,7 +23,7 @@ public class ClosingController : MonoBehaviour
         TimeManager.Instance.gameState = SessionStateLeft.Finalizado;
         PlataformaLaunchStore.MarkFinishedInCurrent(UserDataManager.CurrTestID, System.DateTime.UtcNow);
         //Reaching this scene is what makes the session finished: from here its data is queued for upload
-        if (!GameSequencesList.isTheNarrativeSequence) UserDataManager.CommitFinishedSession();
+        UserDataManager.CommitFinishedSession();
         Debug.Log("<<<<<>>>>>>>>>> Start closing >> state " + TimeManager.Instance.gameState);
         rocketObj.SetActive(GameSequencesList.isTheNarrativeSequence == false);
 

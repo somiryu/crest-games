@@ -103,8 +103,7 @@ public class GameUIController : MonoBehaviour, ITimeManagement
 
     void OnExitPressed()
     {
-        //The narratives app keeps resuming where the child left, so it exits as before
-        if (GameSequencesList.isTheNarrativeSequence || exitConfirmPanel == null)
+        if (exitConfirmPanel == null)
         {
             ExitGame();
             return;
@@ -130,13 +129,14 @@ public class GameUIController : MonoBehaviour, ITimeManagement
         menuContainer.gameObject.SetActive(true);
     }
 
-    //Leaving a minigames session discards it: nothing of it is saved or uploaded
+    //Leaving a session (minigames or a story) discards it: nothing of it is saved or uploaded
     void ConfirmAbandon()
     {
         if (!IsExitWord(exitConfirmInput.text)) return;
         exitConfirmPanel.SetActive(false);
         TimeManager.Instance.RemoveNewStopTimeUser(this);
         onPause = false;
+        if (NarrativeSceneManager.Instance != null) DialoguesDisplayerUI.Instance.UnloadAllImages();
         GameSequencesList.Instance.AbandonSequence();
     }
 

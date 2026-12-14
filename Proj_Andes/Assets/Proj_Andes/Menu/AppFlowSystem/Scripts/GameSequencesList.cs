@@ -140,7 +140,7 @@ public class GameSequencesList : ScriptableObject
 
 
     /// <summary>
-    /// The facilitator left a minigames session before it was finished: nothing of it is saved, and the child starts again.
+    /// The facilitator left a session (minigames or a story) before it was finished: nothing of it is saved, and the child starts again.
     /// </summary>
     public void AbandonSequence()
     {

@@ -103,9 +103,8 @@ public static class DatabaseManager
 
 
     #region Finished sessions only
-    //The minigames app only uploads sessions that were finished (the closing scene was reached, which saves the "prueba"
-    //document with the state Finalizado). Whatever a abandoned session left is discarded and never uploaded.
-    public static bool OnlyFinishedSessionsAreUploaded => !GameSequencesList.isTheNarrativeSequence;
+    //Both apps only upload sessions that were finished (the closing scene was reached, which saves the "prueba"
+    //document with the state Finalizado). Whatever an abandoned session left is discarded and never uploaded.
 
     public static void MarkProfileAsLocalOnly(string userID)
     {
@@ -318,13 +317,10 @@ public static class DatabaseManager
         }
         else pendingSessionsToUpload = new Dictionary<string, Dictionary<string, Dictionary<string, object>>>();
 
-        if (OnlyFinishedSessionsAreUploaded)
-        {
-            //Whatever an abandoned session left on this tablet (also from older versions) is not uploaded
-            var discarded = RemoveUnfinishedSessions(pendingSessionsToUpload);
-            if (discarded > 0) Debug.Log("Discarded " + discarded + " documents of sessions that were never finished");
-            pendingSyncronizedSessionsAmount = PlataformaLaunchStore.WithoutHeldSessions(pendingSessionsToUpload).Count;
-        }
+        //Whatever an abandoned session left on this tablet (also from older versions) is not uploaded
+        var discarded = RemoveUnfinishedSessions(pendingSessionsToUpload);
+        if (discarded > 0) Debug.Log("Discarded " + discarded + " documents of sessions that were never finished");
+        pendingSyncronizedSessionsAmount = PlataformaLaunchStore.WithoutHeldSessions(pendingSessionsToUpload).Count;
 	}
 
     //Only removes the profile, the sessions and analytics of the user are kept since they are research data
@@ -371,9 +367,7 @@ public static class DatabaseManager
         if (pendingUserDatasToUpload.Count == 0) PlayerPrefs.DeleteKey(pendingUserJSONKey);
         else PlayerPrefs.SetString(pendingUserJSONKey, JsonConvert.SerializeObject(new LocalSaveUsersList { datas = pendingUserDatasToUpload }));
 
-        var sessions = OnlyFinishedSessionsAreUploaded
-            ? FinishedSessionsOnly(pendingSessionsToUpload)
-            : new Dictionary<string, Dictionary<string, Dictionary<string, object>>>(pendingSessionsToUpload);
+        var sessions = FinishedSessionsOnly(pendingSessionsToUpload);
         if (sessions.Count == 0) PlayerPrefs.DeleteKey(pendingSessionsJSONKey);
         else PlayerPrefs.SetString(pendingSessionsJSONKey, JsonConvert.SerializeObject(new FullSessionData { analytics = sessions }));
     }
@@ -438,9 +432,7 @@ public static class DatabaseManager
 
 		//Pending sessions
 		var obj = new FullSessionData();
-		obj.analytics = OnlyFinishedSessionsAreUploaded
-			? FinishedSessionsOnly(pendingSessionsToUpload)
-			: new Dictionary<string, Dictionary<string, Dictionary<string, object>>>(pendingSessionsToUpload);
+		obj.analytics = FinishedSessionsOnly(pendingSessionsToUpload);
 		var sessionsJSON = JsonConvert.SerializeObject(obj);
 		PlayerPrefs.SetString(pendingSessionsJSONKey, sessionsJSON);
 		Debug.Log("PlayerPrefs PendingUsers >" + PlayerPrefs.GetString(pendingUserJSONKey));
@@ -457,8 +449,7 @@ public static class DatabaseManager
         currLoadProgress = 0;
         var currLoadedObjs = 0;
         //A Plataforma launch's sessions and profile wait on this tablet until Plataforma is told it was completed
-        var sessionsToUpload = PlataformaLaunchStore.WithoutHeldSessions(
-            OnlyFinishedSessionsAreUploaded ? FinishedSessionsOnly(pendingSessionsToUpload) : pendingSessionsToUpload);
+        var sessionsToUpload = PlataformaLaunchStore.WithoutHeldSessions(FinishedSessionsOnly(pendingSessionsToUpload));
         var usersToUpload = pendingUserDatasToUpload.FindAll(x => !PlataformaLaunchStore.IsHeldProfile(x.id_jugador));
         var totalLoadNeeded = usersToUpload.Count + sessionsToUpload.Count;
 
