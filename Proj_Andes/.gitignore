@@ -220,3 +220,8 @@ Assets/Plugins/iOS/
 /Assets/Plugins/tvOS/
 # Removes an erroneous meta file inclusion.
 Assets/Plugins.meta
+# Unity-MCP local config (absolute paths)
+.mcp.json
+
+# NuGet libraries installed by the Unity-MCP package (local tooling, removed before release builds)
+Assets/Plugins/NuGet.meta
