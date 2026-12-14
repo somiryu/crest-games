@@ -415,7 +415,9 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 			if (AppVersion.IsOutdated(DatabaseManager.minAppVersion)) ShowOutdatedVersionPanel();
 		}
 		usersReady = true;
-		//Opened by a Plataforma link: the launch replaces the manual registration
+		//A finished Juegos launch is reported to Plataforma (also one left pending when the app was closed); then, if the
+		//app was opened by a Plataforma link, the new launch replaces the manual registration
+		yield return CompleteFinishedJuegosLaunches();
 		TryStartPlataformaLaunch();
 	}
 
@@ -427,7 +429,7 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 
 	void TryStartPlataformaLaunch()
 	{
-		if (!usersReady || plataformaLaunchRunning || PlataformaDeepLink.PendingToken == null) return;
+		if (!usersReady || plataformaLaunchRunning || plataformaCompleting || PlataformaDeepLink.PendingToken == null) return;
 		//A session was already started from here (Historias loads its story from this screen): PlataformaLinkInterrupt
 		//discards it once its scene is loaded and this screen comes back
 		if (PlataformaLinkInterrupt.SessionRunning) return;
@@ -515,6 +517,67 @@ public class FirebaseAnonymousLoginUI : MonoBehaviour
 		logInFailedPopUp.gameObject.SetActive(false);
 		noInternetConnectionPopUp.SetActive(false);
 		dataSyncedPopUp.SetActive(false);
+	}
+
+	bool plataformaCompleting;
+	public const string PlataformaCompletedMessage = "Listo. La actividad quedó registrada en Plataforma. Puedes volver a Plataforma.";
+	public const string PlataformaRejectedMessage = "Plataforma no aceptó el cierre de la actividad (venció o sus datos no coinciden). Los datos de esa actividad se borraron de esta tableta. Vuelve a lanzarla desde Plataforma.";
+	public const string PlataformaRetryMessage = "No se pudo avisar a Plataforma que la actividad terminó. Los datos quedan guardados en esta tableta y se enviarán la próxima vez que se abra MiniSEL con internet.";
+
+	//Juegos has a single session per launch: once it is finished the launch is completed, with no question
+	IEnumerator CompleteFinishedJuegosLaunches()
+	{
+		if (GameSequencesList.isTheNarrativeSequence) yield break;
+		foreach (var held in new System.Collections.Generic.List<HeldLaunch>(PlataformaLaunchStore.All))
+			if (held.HasFinishedSessions) yield return CompletePlataformaLaunch(held);
+	}
+
+	/// <summary>Tells Plataforma the launch was completed and, only then, uploads its sessions and profile.</summary>
+	IEnumerator CompletePlataformaLaunch(HeldLaunch held)
+	{
+		plataformaCompleting = true;
+		loadingScreen.gameObject.SetActive(true);
+		loadingScreen.SetAsLastSibling();
+		try
+		{
+			var closingNow = PlataformaSession.IsActive && PlataformaSession.CurrentLaunch.launch_id == held.LaunchId;
+			var finishedAt = PlataformaSession.FinishedAtFor(held, closingNow, DateTime.UtcNow);
+			PlataformaClient.CompleteResult result = null;
+			yield return PlataformaClient.Complete(held.launch, finishedAt, r => result = r);
+			var outcome = PlataformaSession.OutcomeFor(result.status);
+			Debug.Log($"Plataforma: complete launch {held.LaunchId} -> {result.status} ({outcome}) recorded_at={result.recordedAt}");
+			switch (outcome)
+			{
+				case PlataformaSession.CompleteOutcome.Completed:
+					PlataformaSession.ReleaseCompleted(held);
+					DatabaseManager.SaveUserDatasList(UserDataManager.Instance.usersDatas, UserDataManager.userAnayticsPerGame, mustSaveInDataBase: true, ignoreEmptyUser: true);
+					while (!DatabaseManager.savingIsDone) yield return null;
+					ShowPlataformaMessage(PlataformaCompletedMessage);
+					break;
+				case PlataformaSession.CompleteOutcome.Rejected:
+					Debug.LogError($"Plataforma rejected the completion of launch {held.LaunchId}: {result.status}. Its data was deleted.");
+					PlataformaSession.DiscardHeld(held);
+					RebuildUsersList();
+					ShowPlataformaError(PlataformaRejectedMessage);
+					break;
+				default:
+					if (result.status == PlataformaClient.Status.BadRequest) Debug.LogError($"Plataforma: /complete of launch {held.LaunchId} was malformed");
+					ShowPlataformaError(PlataformaRetryMessage);
+					break;
+			}
+		}
+		finally
+		{
+			loadingScreen.gameObject.SetActive(false);
+			plataformaCompleting = false;
+		}
+	}
+
+	void ShowPlataformaMessage(string message)
+	{
+		dataSyncedLabel.SetText(message);
+		dataSyncedPopUp.transform.SetAsLastSibling();
+		dataSyncedPopUp.SetActive(true);
 	}
 
 	void ShowPlataformaError(string message)

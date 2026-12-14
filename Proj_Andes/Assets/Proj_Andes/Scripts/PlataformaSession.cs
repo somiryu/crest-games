@@ -68,6 +68,49 @@ public static class PlataformaSession
         testDoc[DataIds.launchId] = CurrentLaunch.launch_id;
     }
 
+    public enum CompleteOutcome
+    {
+        Completed, //Plataforma recorded it: the launch's data can be uploaded
+        Rejected,  //Plataforma won't take it (expired, unknown or not matching): its data is deleted from the tablet
+        Retry,     //couldn't be told now (no internet, Plataforma down, a problem of ours): everything stays held
+    }
+
+    /// <summary>What to do with a held launch after the /complete answer. Pure, so it can be tested.</summary>
+    public static CompleteOutcome OutcomeFor(PlataformaClient.Status status)
+    {
+        switch (status)
+        {
+            case PlataformaClient.Status.Ok: return CompleteOutcome.Completed;
+            case PlataformaClient.Status.UnknownLaunch:  //404: Plataforma answers this for an expired launch
+            case PlataformaClient.Status.LaunchMismatch:
+            case PlataformaClient.Status.BadSeal:
+                return CompleteOutcome.Rejected;
+            default: return CompleteOutcome.Retry; //bad_request too: a bug of ours must not delete the children's data
+        }
+    }
+
+    /// <summary>
+    /// The finished_at sent to Plataforma: now when the applicator closes the launch right after it ends, the time its
+    /// last session finished when it is completed later (the app was closed before).
+    /// </summary>
+    public static DateTime FinishedAtFor(HeldLaunch held, bool closingNow, DateTime nowUtc)
+    {
+        if (closingNow) return nowUtc;
+        if (DateTime.TryParse(held?.lastFinishedAtUtc, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+            return DateTime.SpecifyKind(at, DateTimeKind.Utc);
+        return nowUtc;
+    }
+
+    /// <summary>Plataforma recorded the launch: it stops being held, so its sessions and profile upload normally.</summary>
+    public static void ReleaseCompleted(HeldLaunch held)
+    {
+        PlataformaLaunchStore.Release(held.LaunchId);
+        if (IsActive && CurrentLaunch.launch_id == held.LaunchId) End();
+        //Its profile is uploaded together with its sessions, like any profile with a finished session
+        DatabaseManager.ForgetLocalOnlyProfile(held.profileId);
+    }
+
     public static bool BelongsToCurrentLaunch(UserData player) =>
         IsActive && player != null
         && player.id_proyecto == CurrentLaunch.id_proyecto
